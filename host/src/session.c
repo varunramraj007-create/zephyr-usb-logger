@@ -271,22 +271,29 @@ static int stream_run(struct session *s)
 {
 	struct scope_transport *t = s->t;
 	struct sigaction sa = { .sa_handler = on_sigint };
+	struct sigaction old_int;
+	struct sigaction old_term;
+	int rc = -1;
 
+	/* Ctrl+C ends the run cleanly instead of killing the process */
 	sigemptyset(&sa.sa_mask);
-	sigaction(SIGINT, &sa, NULL);
-	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, &old_int);
+	sigaction(SIGTERM, &sa, &old_term);
 
 	if (t->ops->stream_begin(t, scope_stream_push, &s->stream) != 0 || t->ops->start(t) != 0) {
 		fprintf(stderr, "scopectl: %s\n", t->error);
+		/* stream_end is safe to repeat: this covers start() failing
+		 * after stream_begin() succeeded */
 		t->ops->stream_end(t);
-		return -1;
+	} else {
+		rc = stream_loop(s);
+		if (t->ops->stop(t) != 0 && rc == 0) {
+			fprintf(stderr, "scopectl: stop: %s\n", t->error);
+		}
+		drain(s);
 	}
-	int rc = stream_loop(s);
-
-	if (t->ops->stop(t) != 0 && rc == 0) {
-		fprintf(stderr, "scopectl: stop: %s\n", t->error);
-	}
-	drain(s);
+	sigaction(SIGINT, &old_int, NULL);
+	sigaction(SIGTERM, &old_term, NULL);
 	return rc;
 }
 

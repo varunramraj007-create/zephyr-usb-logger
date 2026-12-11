@@ -26,6 +26,17 @@ jobs:
       - name: Threaded tests (ThreadSanitizer)
         run: make -C host tsan
 
+      - name: Line coverage of the host and shared logic (gcovr)
+        run: |
+          pipx install gcovr
+          make -C host coverage
+          {
+            echo '### Host coverage'
+            echo '```'
+            cat host/build/cov/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build scopectl
         run: make -C host
 
