@@ -1,7 +1,7 @@
 # West manifest: this repo is a Zephyr "workspace application" (T2 topology).
 #
 #   mkdir zephyr-ws && cd zephyr-ws
-#   git clone <this repo> zephyr-usb-logger
+#   git clone https://github.com/varunramraj007-create/zephyr-usb-logger.git
 #   west init -l zephyr-usb-logger && west update --narrow -o=--depth=1
 #
 # Only the modules the Blue Pill needs are fetched (~1 GB instead of ~5 GB).

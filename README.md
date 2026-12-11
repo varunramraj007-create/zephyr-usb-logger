@@ -124,7 +124,7 @@ modules:
 
 ```sh
 mkdir zephyr-ws && cd zephyr-ws
-git clone <this repo> zephyr-usb-logger
+git clone https://github.com/varunramraj007-create/zephyr-usb-logger.git
 west init -l zephyr-usb-logger && west update --narrow -o=--depth=1
 west build -b stm32_min_dev zephyr-usb-logger/firmware
 west flash              # OpenOCD + ST-Link; or: west flash -r jlink
