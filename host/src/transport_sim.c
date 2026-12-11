@@ -90,6 +90,10 @@ static void produce_one(struct sim *s)
 	if (!drop) {
 		build_frame(s, frame);
 		drop = !deliver(s, frame);
+		if (drop && !atomic_load(&s->running)) {
+			return; /* STOP arrived mid-frame: discarded, like the device's
+				 * flush on STOP, and not a drop */
+		}
 		if (!drop) {
 			s->pending_flags = 0;
 			atomic_fetch_add(&s->frames_sent, 1u);

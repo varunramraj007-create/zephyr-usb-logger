@@ -144,6 +144,50 @@ static void test_bad_frames_are_rejected(void)
 	scope_stream_free(&st);
 }
 
+/* A sink that sends STOP while a frame is being delivered, then refuses it:
+ * the same race as a real STOP arriving mid-frame. */
+struct stopping_sink {
+	struct scope_transport *t;
+	_Atomic int calls;
+};
+
+static bool stop_then_refuse(void *ctx, const uint8_t *data, size_t len)
+{
+	struct stopping_sink *ss = ctx;
+
+	(void)data;
+	(void)len;
+	atomic_fetch_add(&ss->calls, 1);
+	ss->t->ops->stop(ss->t);
+	return false;
+}
+
+static void test_stop_mid_frame_is_not_a_drop(void)
+{
+	struct scope_sim_config cfg = { .signal_hz = 1000.0, .realtime = true };
+	struct scope_transport *t = scope_sim_open(&cfg);
+	struct stopping_sink ss = { .t = t };
+	struct scope_status st;
+
+	CHECK(t != NULL);
+	if (t == NULL) {
+		return;
+	}
+	atomic_init(&ss.calls, 0);
+	CHECK(t->ops->stream_begin(t, stop_then_refuse, &ss) == 0);
+	CHECK(t->ops->start(t) == 0);
+	for (int i = 0; i < 200 && atomic_load(&ss.calls) == 0; i++) {
+		sleep_ms(5);
+	}
+	t->ops->stream_end(t);
+	CHECK(atomic_load(&ss.calls) >= 1);
+	CHECK(t->ops->get_status(t, &st) == 0);
+	CHECK_EQ_U(st.running, 0);
+	CHECK_EQ_U(st.frames_dropped, 0);
+	CHECK_EQ_U(st.frames_sent, 0);
+	t->ops->close(t);
+}
+
 static void test_init_rejects_bad_capacity(void)
 {
 	struct scope_stream st;
@@ -158,6 +202,7 @@ int main(void)
 	RUN(test_sim_drops_are_counted_exactly);
 	RUN(test_full_ring_counts_host_overflow);
 	RUN(test_bad_frames_are_rejected);
+	RUN(test_stop_mid_frame_is_not_a_drop);
 	RUN(test_init_rejects_bad_capacity);
 	return TEST_SUMMARY();
 }
