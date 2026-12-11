@@ -1,5 +1,11 @@
 # Zephyr USB Scope Logger
 
+[![CI](https://github.com/varunramraj007-create/zephyr-usb-logger/actions/workflows/ci.yml/badge.svg)](https://github.com/varunramraj007-create/zephyr-usb-logger/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+![Zephyr](https://img.shields.io/badge/Zephyr-v4.5.0-7929d2)
+![Board](https://img.shields.io/badge/board-STM32F103%20Blue%20Pill-03234B)
+![Tests](https://img.shields.io/badge/tests-ASan%20%7C%20UBSan%20%7C%20TSan%20%7C%20ztest-brightgreen)
+
 A $3 STM32 "Blue Pill" becomes a USB oscilloscope and data logger: it samples
 an analog input at up to 100 kHz and streams every sample to a Linux PC, and
 the PC can **prove** whether anything was lost along the way.
@@ -16,6 +22,30 @@ result       PASS: nothing lost
 > `native_sim`), the full firmware build for the board, and end-to-end runs
 > against a simulated device. Measurements on real hardware are still to be
 > filled in (see [Hardware verification](#hardware-verification)).
+
+### The live view
+
+`scopectl live` turns the terminal into an oscilloscope. A rising-edge
+trigger keeps a periodic signal standing still, and each column shows the
+min..max of its samples. This capture is a real run, **against the simulated
+device** (`scopectl --sim --rate 50000 live`, a 1 kHz sine):
+
+```
+50000 Hz | 4.0 ms across | frames 207 | lost 0 | 103.3 KB/s | triggered
+
+   ####              ####              ####              ####
+  #   ##            #   ##            #   ##            #   ##
+ ##    #           ##    #           ##    #           ##    #
+ #      #          #      #          #      #          #      #
+#       ##        #       ##        #       ##        #       ##
+         #       #         #       #         #       #         #       #
+          #      #          #      #          #      #          #      #
+          ##    #           ##    #           ##    #           ##    #
+           #   ##            #   ##            #   ##            #   ##
+            ####              ####              ####              ####
+
+3.3 V at the top, 0 V at the bottom. Ctrl+C to stop.
+```
 
 ## What it shows
 
@@ -115,6 +145,9 @@ Allow your user to open the device without sudo:
 sudo cp host/udev/99-scopectl.rules /etc/udev/rules.d/
 sudo udevadm control --reload       # then replug the board
 ```
+
+On Windows, run it in WSL and pass the board through with usbipd-win; the
+steps are in [the hardware checklist](docs/HARDWARE_CHECKLIST.md#setup-on-a-windows-pc-wsl).
 
 ### Firmware
 

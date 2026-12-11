@@ -8,6 +8,43 @@ README's "Measured results" table.
 
 Back to the [README](../README.md).
 
+## Setup on a Windows PC (WSL)
+
+`scopectl` is a Linux program. On Windows it runs inside WSL, and WSL only
+sees a USB device after it has been handed over with
+[usbipd-win](https://github.com/dorssel/usbipd-win). One-time setup, in
+PowerShell **as administrator**:
+
+```powershell
+winget install usbipd
+```
+
+**Flashing, easiest from Windows:** download `firmware-stm32_min_dev` from
+the latest successful run on the repository's Actions tab (or build it with
+`west build`). Then write `zephyr.bin` at address `0x08000000` with
+STM32CubeProgrammer over the ST-Link.
+
+**Every time the Blue Pill is plugged in**, hand it to WSL (the board's
+own USB port, not the ST-Link):
+
+```powershell
+usbipd list                          # find the BUSID of 1209:0001
+usbipd bind --busid <BUSID>          # once per device, as administrator
+usbipd attach --wsl --busid <BUSID>  # after every replug
+```
+
+Then, in WSL:
+
+```sh
+lsusb | grep 1209:0001               # the board is visible
+sudo cp host/udev/99-scopectl.rules /etc/udev/rules.d/
+sudo udevadm control --reload        # then detach + attach again
+host/build/scopectl status
+```
+
+To flash from WSL with `west flash` instead, attach the ST-Link the same
+way. OpenOCD may then need `sudo` or the ST-Link udev rules.
+
 ## 0. Before powering up
 
 - [ ] Chip marking: `STM32F103C8` (64 KB) or `C8` that is really 128 KB.
