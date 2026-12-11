@@ -1,0 +1,8 @@
+# build output
+build/
+host/build/
+twister-out*/
+
+# recordings
+*.csv
+*.bin

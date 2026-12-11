@@ -1,0 +1,197 @@
+# Zephyr USB Scope Logger
+
+A $3 STM32 "Blue Pill" becomes a USB oscilloscope and data logger: it samples
+an analog input at up to 100 kHz and streams every sample to a Linux PC, and
+the PC can **prove** whether anything was lost along the way.
+
+```
+$ scopectl --rate 50000 bench --seconds 60
+duration     60.00 s
+frames       ... received, 0 lost in 0 gaps, 0 bad
+result       PASS: nothing lost
+```
+
+> **Status:** everything except the physical board has been verified: host
+> tests under ASan, UBSan and TSan, firmware logic tests (ztest on
+> `native_sim`), the full firmware build for the board, and end-to-end runs
+> against a simulated device. Measurements on real hardware are still to be
+> filled in (see [Hardware verification](#hardware-verification)).
+
+## What it shows
+
+| Area | What is in here |
+|---|---|
+| RTOS | Zephyr 4.5 application: threads, mutexes, devicetree, Kconfig, a custom USB class on the new `device_next` stack |
+| Bare-metal | Timer → ADC → DMA pipeline driven through STM32 LL registers, circular DMA with half/full interrupts, no CPU work per sample |
+| Concurrency | Lock-free single-producer/single-consumer ring (C11 atomics) shared by the firmware ISR and the host's USB thread, stress-tested under ThreadSanitizer |
+| Protocol | Versioned binary frames whose sequence numbers count lost frames exactly, so loss is measured, not guessed |
+| Linux | libusb asynchronous bulk transfers, udev rule, CLI tool with CSV/binary recording and a live terminal scope |
+| Testing | Hardware behind thin interfaces so the logic runs on a PC: 2,500+ host checks, 21 ztest cases, a simulated device, GitHub Actions CI |
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph MCU["STM32F103 (Zephyr)"]
+        TIM3[TIM3<br/>sample clock] -->|TRGO| ADC[ADC1<br/>PA0]
+        ADC -->|DMA1 ch1<br/>circular| BUF[(sample<br/>buffer)]
+        BUF -->|half/full IRQ| FR[framer<br/>ISR]
+        FR --> RING[(frame ring<br/>8 x 512 B)]
+        RING --> TX[USB TX thread]
+        TIM1[TIM1 PWM<br/>PA8 test signal]
+    end
+    TX -->|bulk IN<br/>512 B frames| LIBUSB
+    subgraph PC["Linux PC"]
+        LIBUSB[libusb event thread<br/>8 transfers queued] --> HRING[(SPSC ring)]
+        HRING --> MAIN[scopectl<br/>stats · CSV/bin · live view]
+    end
+    MAIN -. vendor control requests .-> MCU
+```
+
+1. **TIM3** overflows at the sample rate and triggers an **ADC1** conversion in hardware.
+2. **DMA** copies each result into a circular buffer. At the half-full and
+   full points it interrupts, and the ISR packs that half into 512-byte
+   frames: a 16-byte header plus 248 samples.
+3. A Zephyr thread keeps up to two bulk transfers in flight. If the PC falls
+   behind and the ring fills, the frame is dropped **but its sequence number
+   is still used**, so the PC sees the gap.
+4. On the PC, a libusb thread keeps 8 transfers queued so the host controller
+   always has a buffer ready, and hands frames to the main thread through a
+   lock-free ring.
+5. `scopectl` checks every header, counts gaps, and reports where data was
+   lost: on the device (ADC overrun, ring full) or on the host.
+
+### Wire protocol
+
+All little-endian. Full definition: [`common/scope_proto.h`](common/scope_proto.h).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | magic `0x5343` |
+| 2 | 1 | protocol version (1) |
+| 3 | 1 | flags: `0x01` ADC overrun, `0x02` device dropped frames before this one |
+| 4 | 4 | sequence number (counts dropped frames too) |
+| 8 | 4 | index of the first sample |
+| 12 | 2 | sample count (≤ 248) |
+| 14 | 2 | reserved |
+| 16 | 496 | samples, `uint16` (12-bit ADC codes) |
+
+Control is done with vendor requests to the interface: `SET_RATE`, `START`,
+`STOP`, `GET_STATUS` (24 bytes of counters) and `SET_SIGGEN`.
+
+## Hardware
+
+* STM32F103C8 "Blue Pill" (Zephyr board `stm32_min_dev`, USB on PA11/PA12)
+* ST-Link V2 (or J-Link) for flashing
+* One jumper wire
+
+| Pin | Use |
+|---|---|
+| **PA0** | analog input, **0 to 3.3 V only** |
+| **PA8** | test signal output (square wave, 20 Hz to 20 kHz) |
+| PC13 | on-board LED, blinks while sampling |
+
+To try it without a signal source, connect **PA8 to PA0** and run
+`scopectl siggen 1000`.
+
+> Many Blue Pills ship with the wrong USB pull-up resistor (R10 = 10 kΩ
+> instead of 1.5 kΩ). If the PC does not see the board, check this first.
+
+## Building
+
+### Linux tool (any Linux, no Zephyr needed)
+
+```sh
+sudo apt install build-essential libusb-1.0-0-dev
+make -C host            # builds host/build/scopectl
+make -C host test       # tests under AddressSanitizer + UBSan
+make -C host tsan       # threaded tests under ThreadSanitizer
+host/build/scopectl --sim live    # try it with the simulated device
+```
+
+Allow your user to open the device without sudo:
+
+```sh
+sudo cp host/udev/99-scopectl.rules /etc/udev/rules.d/
+sudo udevadm control --reload       # then replug the board
+```
+
+### Firmware
+
+Set up the [Zephyr SDK](https://docs.zephyrproject.org/latest/develop/getting_started/index.html),
+then use this repository as the workspace manifest. It fetches only the STM32
+modules:
+
+```sh
+mkdir zephyr-ws && cd zephyr-ws
+git clone <this repo> zephyr-usb-logger
+west init -l zephyr-usb-logger && west update --narrow -o=--depth=1
+west build -b stm32_min_dev zephyr-usb-logger/firmware
+west flash              # OpenOCD + ST-Link; or: west flash -r jlink
+```
+
+`scripts/check-all.sh` runs every check CI runs.
+
+## Using it
+
+```sh
+scopectl status                                   # state and counters
+scopectl siggen 1000                              # 1 kHz on PA8 (0 = off)
+scopectl --rate 50000 live                        # terminal oscilloscope
+scopectl --rate 20000 record --seconds 10 --out run.csv
+scopectl --rate 100000 record --out run.bin       # raw frames, until Ctrl+C
+scopectl --rate 50000 bench --seconds 60          # exit 0 only if nothing was lost
+```
+
+CSV columns: `sample_index,time_s,adc_code,volts`. Lost frames appear as
+jumps in `sample_index`. `.bin` files are the raw frames back to back.
+
+Exit codes: 0 OK, 1 error, 2 bench detected loss, 64 bad arguments, 69 no device.
+
+## Design decisions
+
+* **Direct LL registers instead of Zephyr's ADC/DMA drivers.** The Zephyr ADC
+  API is built around single reads and software-timed sequences. A hardware
+  timer trigger with circular DMA needs no CPU per sample, which is what makes
+  100 kHz on a 72 MHz part realistic. The register code sits in one file
+  (`acq_stm32.c`) behind a small interface.
+* **Sequence numbers count dropped frames.** Dropping a frame still uses its
+  number, so the PC knows exactly how many frames were lost and where, without
+  any extra messages.
+* **Logic separated from hardware.** Rate calculation, framing, control and
+  the protocol are plain C with no hardware access, so they are tested on a
+  PC. Only `acq_stm32.c`, `siggen.c` and `usb_scope.c` touch hardware.
+* **No shell on the device.** The Zephyr shell would not fit in 64 KB of
+  flash next to the USB stack (it overflowed by about 13.7 KB), so all control
+  goes through vendor requests.
+
+## Measured results
+
+To be filled in after testing on the board:
+
+| Measurement | Result |
+|---|---|
+| Highest rate with zero loss over 60 s | _TBD_ |
+| USB throughput at that rate | _TBD_ |
+| ADC reading of 0 V / 1.65 V / 3.3 V inputs | _TBD_ |
+| Firmware size | 52.8 KB flash (80.6 %), 18.6 KB RAM (91.0 %) |
+
+## Hardware verification
+
+The checklist for the first run on a real board is in
+[`docs/HARDWARE_CHECKLIST.md`](docs/HARDWARE_CHECKLIST.md).
+
+## Project layout
+
+```
+common/      protocol and lock-free ring, shared by firmware and host
+firmware/    Zephyr application, board overlay, ztest unit tests
+host/        scopectl: libusb transport, simulator, writer, live view, tests
+scripts/     check-all.sh
+west.yml     Zephyr workspace manifest (v4.5.0, STM32 modules only)
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). USB ID 1209:0001 is the [pid.codes](https://pid.codes)
+test ID; use your own ID before distributing hardware.

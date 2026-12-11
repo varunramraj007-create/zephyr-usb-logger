@@ -1,0 +1,12 @@
+sample:
+  name: USB scope logger
+  description: Timer-triggered ADC + DMA streamed over a vendor USB bulk endpoint
+common:
+  tags: scope
+  build_only: true
+  platform_allow:
+    - stm32_min_dev/stm32f103x8
+  integration_platforms:
+    - stm32_min_dev/stm32f103x8
+tests:
+  scope.firmware: {}

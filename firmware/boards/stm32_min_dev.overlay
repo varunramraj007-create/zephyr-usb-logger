@@ -1,0 +1,14 @@
+/*
+ * Blue Pill (stm32_min_dev) changes for the USB scope logger.
+ */
+
+/* ADC1 is owned by src/acq_stm32.c (LL drivers), not Zephyr's ADC driver. */
+&adc1 {
+	status = "disabled";
+};
+
+/* TIM1 counts at 72 MHz / (71 + 1) = 1 MHz, so the PA8 test signal can go
+ * from 20 Hz (50000 ticks, fits 16 bits) to 20 kHz (50 ticks). */
+&timers1 {
+	st,prescaler = <71>;
+};

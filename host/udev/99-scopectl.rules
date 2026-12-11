@@ -1,0 +1,4 @@
+# Lets the logged-in user open the USB scope logger without sudo.
+# Install:  sudo cp 99-scopectl.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+#           then unplug and replug the board.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", MODE="0660", TAG+="uaccess"

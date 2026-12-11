@@ -1,0 +1,5 @@
+# Linux line endings for everything, so shell scripts and Makefiles still
+# work after the project travels through Windows and GitHub.
+* text=auto eol=lf
+*.png binary
+*.gif binary
