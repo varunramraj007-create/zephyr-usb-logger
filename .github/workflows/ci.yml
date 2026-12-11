@@ -15,7 +15,7 @@ jobs:
     name: Linux tool + shared code (ASan, UBSan, TSan)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install libusb
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libusb-1.0-0-dev
@@ -41,16 +41,16 @@ jobs:
     name: Zephyr firmware (native_sim tests + Blue Pill build)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: zephyr-usb-logger
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Cache Zephyr workspace and SDK
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .west
@@ -64,10 +64,12 @@ jobs:
           pip install west
           [ -d .west ] || west init -l zephyr-usb-logger
           west update --narrow -o=--depth=1
-          west zephyr-export
+          # requirements first: zephyr-export is a Zephyr extension command
+          # and needs them to load
           pip install -r zephyr/scripts/requirements-base.txt \
                       -r zephyr/scripts/requirements-build-test.txt \
                       -r zephyr/scripts/requirements-run-test.txt
+          west zephyr-export
 
       - name: Install the Zephyr SDK (ARM toolchain only)
         run: |
@@ -93,7 +95,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload firmware images
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-stm32_min_dev
           path: |
